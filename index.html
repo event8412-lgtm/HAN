@@ -1824,7 +1824,11 @@
 
               <div class="field field-full">
                 <label for="qDistanceKm">예상 운행 거리 (km) <span style="font-weight:500;color:var(--ink-light);">— 15km까지 할증 없음, 초과 시 5km당 +10%</span></label>
-                <input id="qDistanceKm" name="distanceKm" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 15, 22 (네이버·카카오 지도에서 확인한 km 입력)">
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:stretch;">
+                  <input id="qDistanceKm" name="distanceKm" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 15, 22 (구글 지도에서 확인한 km 입력)" style="flex:1 1 200px;">
+                  <button type="button" id="googleMapBtn" class="btn" style="min-height:48px;padding:0 18px;border-radius:10px;background:#1A73E8;color:#FFFFFF;font-size:0.9rem;flex:0 0 auto;">구글 지도로 거리 확인</button>
+                </div>
+                <p id="googleMapHint" style="margin:4px 0 0;font-size:0.82rem;color:var(--ink-light);" aria-live="polite">출발지·도착지를 입력하고 버튼을 누르면 구글 지도 길찾기가 열립니다. 확인한 km를 입력하면 거리 할증이 자동 계산됩니다.</p>
               </div>
 
               <!-- 선택 기본 금액 및 계단·거리 할증 자동 계산 표출 -->
@@ -2420,6 +2424,57 @@
       qOrigin.addEventListener('input', updateDistanceState);
       qDestination.addEventListener('input', updateDistanceState);
       recalculateQuotePrice();
+
+      // 4-2. 구글 지도 길찾기 연동 (+ 추후 Google Maps Routes/Distance Matrix API 프록시 자리)
+      // 보안상 API 키는 공개 HTML에 직접 넣지 않고,
+      // 서버리스 함수(/api/google-distance 등) 연결 시 아래 URL을 지정하면 자동 계산됩니다.
+      const GOOGLE_DISTANCE_PROXY_URL = '';
+      const googleMapBtn = document.getElementById('googleMapBtn');
+      const googleMapHint = document.getElementById('googleMapHint');
+
+      googleMapBtn.addEventListener('click', function () {
+        const from = qOrigin.value.trim();
+        const to = qDestination.value.trim();
+
+        if (!from || !to) {
+          googleMapHint.style.color = '#991B1B';
+          googleMapHint.textContent = '출발지와 도착지를 모두 입력한 뒤 눌러 주세요.';
+          if (!from) qOrigin.focus(); else qDestination.focus();
+          return;
+        }
+
+        if (GOOGLE_DISTANCE_PROXY_URL) {
+          googleMapHint.style.color = 'var(--blue-dark)';
+          googleMapHint.textContent = '구글 지도에서 운행 거리를 계산하는 중입니다...';
+          fetch(GOOGLE_DISTANCE_PROXY_URL + '?origin=' + encodeURIComponent(from) + '&destination=' + encodeURIComponent(to))
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+              if (data && Number.isFinite(Number(data.distanceKm))) {
+                qDistanceKm.value = Math.round(Number(data.distanceKm));
+                recalculateQuotePrice();
+                googleMapHint.style.color = '#1558B0';
+                googleMapHint.textContent = '자동 계산 완료: 약 ' + qDistanceKm.value + 'km가 반영되었습니다.';
+              } else {
+                throw new Error('no distance');
+              }
+            })
+            .catch(function () {
+              googleMapHint.style.color = '#991B1B';
+              googleMapHint.textContent = '자동 계산에 실패했습니다. 구글 지도에서 직접 확인해 입력해 주세요.';
+            });
+          return;
+        }
+
+        const routeUrl = 'https://www.google.com/maps/dir/?api=1&origin=' +
+          encodeURIComponent(from) +
+          '&destination=' +
+          encodeURIComponent(to) +
+          '&travelmode=driving';
+
+        window.open(routeUrl, '_blank', 'noopener,noreferrer');
+        googleMapHint.style.color = '#1558B0';
+        googleMapHint.textContent = '새 탭으로 구글 지도를 열었습니다. 확인한 자동차 거리(km)를 입력하면 요금이 자동 계산됩니다.';
+      });
 
       // 5. 견적 폼 & 간단 문의 폼 처리 (정직한 안내 + 전화 바로 연결)
       function renderFeedback(el, isError, title, body, withCallBtn) {
